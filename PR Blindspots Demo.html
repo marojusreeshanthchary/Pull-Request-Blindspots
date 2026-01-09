@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pull Request Blindspots - Risk Detection</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --color-bg: #0f172a;
+            --color-surface: #1e293b;
+            --color-text: #f1f5f9;
+            --color-text-secondary: #94a3b8;
+            --color-primary: #06b6d4;
+            --color-success: #10b981;
+            --color-warning: #f59e0b;
+            --color-danger: #ef4444;
+            --color-border: #334155;
+        }
+
+        html {
+            font-size: 16px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, var(--color-bg) 0%, #1a1f35 100%);
+            color: var(--color-text);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        header {
+            margin-bottom: 40px;
+            text-align: center;
+        }
+
+        header h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+            background: linear-gradient(135deg, var(--color-primary), #06d6e0);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        header p {
+            color: var(--color-text-secondary);
+            font-size: 1.1rem;
+        }
+
+        .demo-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+
+        @media (max-width: 900px) {
+            .demo-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
+            border-radius: 12px;
+            padding: 30px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            border-color: var(--color-primary);
+            box-shadow: 0 8px 32px rgba(6, 182, 212, 0.15);
+        }
+
+        .card h2 {
+            font-size: 1.5rem;
+            margin-bottom: 20px;
+            color: var(--color-primary);
+        }
+
+        .input-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            font-size: 0.9rem;
+            font-weight: 500;
+            margin-bottom: 8px;
+            color: var(--color-text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 12px;
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            color: var(--color-text);
+            font-size: 1rem;
+            transition: all 0.3s ease;
+        }
+
+        input:focus, select:focus {
+            outline: none;
+            border-color: var(--color-primary);
+            box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.1);
+        }
+
+        .button {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, var(--color-primary), #06d6e0);
+            border: none;
+            border-radius: 8px;
+            color: #000;
+            font-weight: 600;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-top: 10px;
+        }
+
+        .button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(6, 182, 212, 0.3);
+        }
+
+        .button:active {
+            transform: translateY(0);
+        }
+
+        .button.loading {
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+
+        .risk-display {
+            display: none;
+            animation: slideIn 0.5s ease;
+        }
+
+        .risk-display.active {
+            display: block;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .risk-gauge {
+            text-align: center;
+            margin: 30px 0;
+        }
+
+        .risk-score-large {
+            font-size: 3rem;
+            font-weight: 700;
+            margin: 20px 0;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .risk-score-large.high {
+            color: var(--color-danger);
+        }
+
+        .risk-score-large.medium {
+            color: var(--color-warning);
+        }
+
+        .risk-score-large.low {
+            color: var(--color-success);
+        }
+
+        .risk-level-badge {
+            display: inline-block;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .risk-level-badge.high {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--color-danger);
+            border: 1px solid var(--color-danger);
+        }
+
+        .risk-level-badge.medium {
+            background: rgba(245, 158, 11, 0.2);
+            color: var(--color-warning);
+            border: 1px solid var(--color-warning);
+        }
+
+        .risk-level-badge.low {
+            background: rgba(16, 185, 129, 0.2);
+            color: var(--color-success);
+            border: 1px solid var(--color-success);
+        }
+
+        .summary-text {
+            font-size: 1rem;
+            line-height: 1.6;
+            color: var(--color-text);
+            margin: 20px 0;
+            padding: 16px;
+            background: rgba(6, 182, 212, 0.05);
+            border-left: 4px solid var(--color-primary);
+            border-radius: 4px;
+        }
+
+        .patterns-list {
+            margin: 25px 0;
+        }
+
+        .pattern-item {
+            background: rgba(15, 23, 42, 0.5);
+            border-left: 4px solid var(--color-primary);
+            padding: 12px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            transition: all 0.3s ease;
+        }
+
+        .pattern-item:hover {
+            background: rgba(15, 23, 42, 0.8);
+            border-left-color: var(--color-warning);
+        }
+
+        .pattern-name {
+            font-weight: 600;
+            color: var(--color-primary);
+            margin-bottom: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .pattern-weight {
+            font-size: 0.85rem;
+            background: rgba(6, 182, 212, 0.2);
+            padding: 2px 8px;
+            border-radius: 4px;
+            color: var(--color-primary);
+        }
+
+        .pattern-detail {
+            font-size: 0.9rem;
+            color: var(--color-text-secondary);
+            margin-top: 4px;
+        }
+
+        .modules-section {
+            margin: 25px 0;
+        }
+
+        .module-tag {
+            display: inline-block;
+            background: rgba(6, 182, 212, 0.15);
+            border: 1px solid var(--color-primary);
+            padding: 6px 12px;
+            border-radius: 20px;
+            margin: 4px;
+            font-size: 0.9rem;
+            color: var(--color-primary);
+        }
+
+        .incidents-section {
+            margin: 25px 0;
+        }
+
+        .incident-card {
+            background: rgba(239, 68, 68, 0.05);
+            border-left: 4px solid var(--color-danger);
+            padding: 16px;
+            margin-bottom: 12px;
+            border-radius: 4px;
+        }
+
+        .incident-title {
+            font-weight: 600;
+            color: var(--color-danger);
+            margin-bottom: 6px;
+        }
+
+        .incident-detail {
+            font-size: 0.9rem;
+            color: var(--color-text-secondary);
+            margin: 4px 0;
+        }
+
+        .recommendations {
+            background: rgba(16, 185, 129, 0.05);
+            border-left: 4px solid var(--color-success);
+            padding: 20px;
+            border-radius: 4px;
+            margin-top: 25px;
+        }
+
+        .recommendations h3 {
+            color: var(--color-success);
+            margin-bottom: 12px;
+        }
+
+        .recommendations ul {
+            list-style: none;
+        }
+
+        .recommendations li {
+            padding: 8px 0;
+            color: var(--color-text);
+            display: flex;
+            align-items: center;
+        }
+
+        .recommendations li:before {
+            content: "✓";
+            display: inline-block;
+            width: 24px;
+            height: 24px;
+            line-height: 24px;
+            background: var(--color-success);
+            color: #000;
+            border-radius: 50%;
+            margin-right: 10px;
+            text-align: center;
+            font-weight: 600;
+            font-size: 0.85rem;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin: 20px 0;
+        }
+
+        .stat-box {
+            background: rgba(6, 182, 212, 0.1);
+            border: 1px solid rgba(6, 182, 212, 0.2);
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: var(--color-primary);
+        }
+
+        .stat-label {
+            font-size: 0.8rem;
+            color: var(--color-text-secondary);
+            margin-top: 4px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .loading-spinner {
+            display: none;
+            width: 40px;
+            height: 40px;
+            border: 4px solid rgba(6, 182, 212, 0.2);
+            border-top: 4px solid var(--color-primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+
+        .loading-spinner.active {
+            display: block;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .preset-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .preset-button {
+            padding: 10px;
+            background: rgba(6, 182, 212, 0.1);
+            border: 1px solid var(--color-primary);
+            border-radius: 6px;
+            color: var(--color-primary);
+            cursor: pointer;
+            font-size: 0.9rem;
+            font-weight: 500;
+            transition: all 0.3s ease;
+        }
+
+        .preset-button:hover {
+            background: rgba(6, 182, 212, 0.2);
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 60px;
+            padding-top: 20px;
+            border-top: 1px solid var(--color-border);
+            color: var(--color-text-secondary);
+            font-size: 0.9rem;
+        }
+
+        .emoji {
+            font-size: 1.2em;
+            margin-right: 8px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🔍 Pull Request Blindspots</h1>
+            <p>Detect system-level risks before code ships</p>
+        </header>
+
+        <div class="demo-grid">
+            <!-- Input Card -->
+            <div class="card">
+                <h2>📋 Analyze Pull Request</h2>
+                
+                <div style="margin-bottom: 20px; padding: 12px; background: rgba(245, 158, 11, 0.1); border-radius: 6px; border-left: 3px solid var(--color-warning);">
+                    <small style="color: var(--color-text-secondary);">Try these presets to see different risk levels:</small>
+                </div>
+
+                <div class="preset-buttons">
+                    <button class="preset-button" onclick="loadPreset('high')">HIGH Risk Demo</button>
+                    <button class="preset-button" onclick="loadPreset('medium')">MEDIUM Risk Demo</button>
+                    <button class="preset-button" onclick="loadPreset('low')">LOW Risk Demo</button>
+                    <button class="preset-button" onclick="loadPreset('custom')">Custom Input</button>
+                </div>
+
+                <div class="input-group">
+                    <label for="owner">Repository Owner</label>
+                    <input 
+                        type="text" 
+                        id="owner" 
+                        placeholder="e.g., microsoft" 
+                        value="microsoft"
+                    >
+                </div>
+
+                <div class="input-group">
+                    <label for="repo">Repository Name</label>
+                    <input 
+                        type="text" 
+                        id="repo" 
+                        placeholder="e.g., azure-sdk-python" 
+                        value="azure-sdk-python"
+                    >
+                </div>
+
+                <div class="input-group">
+                    <label for="prNumber">Pull Request Number</label>
+                    <input 
+                        type="number" 
+                        id="prNumber" 
+                        placeholder="e.g., 12345" 
+                        value="456"
+                    >
+                </div>
+
+                <button class="button" onclick="analyzePR()">
+                    <span class="emoji">⚡</span>Analyze PR
+                </button>
+
+                <div class="loading-spinner" id="spinner"></div>
+            </div>
+
+            <!-- Results Card -->
+            <div class="card">
+                <h2>📊 Risk Assessment</h2>
+                
+                <div class="risk-display" id="riskDisplay">
+                    <div class="risk-level-badge" id="riskBadge"></div>
+                    
+                    <div class="risk-gauge">
+                        <div style="color: var(--color-text-secondary); font-size: 0.9rem;">Risk Score</div>
+                        <div class="risk-score-large" id="riskScore">0.72</div>
+                        <div style="color: var(--color-text-secondary); font-size: 0.85rem;">
+                            Confidence: <span id="confidence">85</span>%
+                        </div>
+                    </div>
+
+                    <div class="stats-grid">
+                        <div class="stat-box">
+                            <div class="stat-value" id="patternCount">3</div>
+                            <div class="stat-label">Patterns Detected</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-value" id="moduleCount">4</div>
+                            <div class="stat-label">Affected Modules</div>
+                        </div>
+                    </div>
+
+                    <div class="summary-text" id="summaryText">
+                        This PR modifies database schema in a way that could affect 4 downstream modules...
+                    </div>
+                </div>
+
+                <div style="text-align: center; color: var(--color-text-secondary); margin-top: 40px; display: none;" id="noResults">
+                    <p style="font-size: 1.1rem;">Click "Analyze PR" to see risk assessment</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Detailed Results -->
+        <div class="card risk-display" id="detailsDisplay">
+            <h2>🔎 Detailed Analysis</h2>
+
+            <div class="patterns-list" id="patternsList"></div>
+
+            <div class="modules-section" id="modulesSection" style="display: none;">
+                <h3 style="margin-bottom: 12px; color: var(--color-primary);">Affected Components</h3>
+                <div id="modulesList"></div>
+            </div>
+
+            <div class="incidents-section" id="incidentsSection" style="display: none;">
+                <h3 style="margin-bottom: 12px; color: var(--color-danger);">Similar Historical Incidents</h3>
+                <div id="incidentsList"></div>
+            </div>
+
+            <div class="recommendations" id="recommendationsSection" style="display: none;">
+                <h3><span class="emoji">✅</span>Recommended Review Checklist</h3>
+                <ul id="recommendationsList"></ul>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>🚀 Pull Request Blindspots - Explainable AI for Production Risk Detection</p>
+            <p style="margin-top: 8px; font-size: 0.85rem;">Microsoft Imagine Cup MVP | Design Document Complete | Ready for Implementation</p>
+        </div>
+    </div>
+
+    <script>
+        // Preset data for different risk levels
+        const presets = {
+            high: {
+                owner: "acme-corp",
+                repo: "backend-api",
+                prNumber: "789",
+                riskScore: 0.72,
+                riskLevel: "high",
+                confidence: 85,
+                patterns: [
+                    { name: "Destructive Schema Change", detail: "ALTER TABLE DROP CONSTRAINT fk_orders_users", weight: 0.25 },
+                    { name: "API Signature Change", detail: "2 endpoint parameters modified", weight: 0.20 },
+                    { name: "Historical Pattern Match", detail: "Matches 2 past production incidents", weight: 0.16 }
+                ],
+                modules: ["database", "order-service", "user-api", "reporting"],
+                incidents: [
+                    { id: "INC-2023-0147", title: "Migration script deleted orphaned records", failure: "Data loss", impact: "4h downtime" },
+                    { id: "INC-2023-0089", title: "Foreign key cascade during schema update", failure: "Deadlock", impact: "2.5h downtime" }
+                ],
+                summary: "This PR modifies database schema in a way that could affect 4 downstream modules. Similar patterns caused 2 previous production incidents.",
+                recommendations: [
+                    "Confirm no non-NULL data in dropped column",
+                    "Test all modified queries in dependent services",
+                    "Dry-run migration on staging database first",
+                    "Monitor database and dependent services post-deploy"
+                ]
+            },
+            medium: {
+                owner: "myapp",
+                repo: "core-lib",
+                prNumber: "234",
+                riskScore: 0.48,
+                riskLevel: "medium",
+                confidence: 72,
+                patterns: [
+                    { name: "API Signature Change", detail: "Function parameters reordered", weight: 0.20 },
+                    { name: "Config Change Without Validation", detail: "YAML config updated, no validation tests", weight: 0.10 }
+                ],
+                modules: ["api", "auth-service"],
+                incidents: [
+                    { id: "INC-2023-0156", title: "Config change broke authentication", failure: "Login failures", impact: "1.5h downtime" }
+                ],
+                summary: "This PR includes API changes affecting 2 modules. One similar pattern was involved in a past incident.",
+                recommendations: [
+                    "Review function signature changes with dependent teams",
+                    "Add validation tests for config changes",
+                    "Test authentication flow with new config"
+                ]
+            },
+            low: {
+                owner: "company",
+                repo: "web-app",
+                prNumber: "567",
+                riskScore: 0.18,
+                riskLevel: "low",
+                confidence: 65,
+                patterns: [
+                    { name: "Documentation Update", detail: "README and comments improved", weight: 0.05 }
+                ],
+                modules: ["docs"],
+                incidents: [],
+                summary: "This PR contains low-risk changes primarily affecting documentation and non-critical files.",
+                recommendations: [
+                    "Standard review process is sufficient",
+                    "No special testing required"
+                ]
+            }
+        };
+
+        function loadPreset(presetName) {
+            const preset = presets[presetName];
+            if (preset) {
+                document.getElementById('owner').value = preset.owner;
+                document.getElementById('repo').value = preset.repo;
+                document.getElementById('prNumber').value = preset.prNumber;
+                
+                // Auto-analyze
+                setTimeout(analyzePR, 100);
+            }
+        }
+
+        function analyzePR() {
+            const owner = document.getElementById('owner').value;
+            const repo = document.getElementById('repo').value;
+            const prNumber = document.getElementById('prNumber').value;
+
+            if (!owner || !repo || !prNumber) {
+                alert('Please fill in all fields');
+                return;
+            }
+
+            // Show loading state
+            document.getElementById('spinner').classList.add('active');
+            document.getElementById('riskDisplay').classList.remove('active');
+            document.getElementById('detailsDisplay').classList.remove('active');
+
+            // Simulate API call delay
+            setTimeout(() => {
+                const preset = presets.high;
+                if (repo.includes('core') || repo.includes('lib')) {
+                    Object.assign(preset, presets.medium);
+                } else if (repo.includes('web') || repo.includes('app')) {
+                    Object.assign(preset, presets.low);
+                }
+
+                displayResults(preset);
+                document.getElementById('spinner').classList.remove('active');
+            }, 600);
+        }
+
+        function displayResults(data) {
+            // Update risk display
+            const badge = document.getElementById('riskBadge');
+            badge.className = `risk-level-badge ${data.riskLevel}`;
+            badge.textContent = `${data.riskLevel.toUpperCase()} RISK`;
+
+            const scoreEl = document.getElementById('riskScore');
+            scoreEl.className = `risk-score-large ${data.riskLevel}`;
+            scoreEl.textContent = data.riskScore.toFixed(2);
+
+            document.getElementById('confidence').textContent = data.confidence;
+            document.getElementById('patternCount').textContent = data.patterns.length;
+            document.getElementById('moduleCount').textContent = data.modules.length;
+            document.getElementById('summaryText').textContent = data.summary;
+
+            // Patterns
+            const patternsList = document.getElementById('patternsList');
+            patternsList.innerHTML = '<h3 style="margin-bottom: 12px; color: var(--color-primary);">Detected Patterns</h3>';
+            data.patterns.forEach(p => {
+                patternsList.innerHTML += `
+                    <div class="pattern-item">
+                        <div class="pattern-name">
+                            ${p.name}
+                            <span class="pattern-weight">${(p.weight * 100).toFixed(0)}%</span>
+                        </div>
+                        <div class="pattern-detail">${p.detail}</div>
+                    </div>
+                `;
+            });
+
+            // Modules
+            if (data.modules.length > 0) {
+                document.getElementById('modulesSection').style.display = 'block';
+                const modulesList = document.getElementById('modulesList');
+                modulesList.innerHTML = data.modules.map(m => `<span class="module-tag">${m}</span>`).join('');
+            }
+
+            // Incidents
+            if (data.incidents.length > 0) {
+                document.getElementById('incidentsSection').style.display = 'block';
+                const incidentsList = document.getElementById('incidentsList');
+                incidentsList.innerHTML = data.incidents.map(i => `
+                    <div class="incident-card">
+                        <div class="incident-title">📌 ${i.id}</div>
+                        <div class="incident-detail"><strong>${i.title}</strong></div>
+                        <div class="incident-detail">Failure: ${i.failure}</div>
+                        <div class="incident-detail">Impact: ${i.impact}</div>
+                    </div>
+                `).join('');
+            } else {
+                document.getElementById('incidentsSection').style.display = 'none';
+            }
+
+            // Recommendations
+            if (data.recommendations.length > 0) {
+                document.getElementById('recommendationsSection').style.display = 'block';
+                const recList = document.getElementById('recommendationsList');
+                recList.innerHTML = data.recommendations.map(r => `<li>${r}</li>`).join('');
+            }
+
+            document.getElementById('riskDisplay').classList.add('active');
+            document.getElementById('detailsDisplay').classList.add('active');
+        }
+
+        // Load initial high-risk preset on page load
+        window.addEventListener('load', () => {
+            loadPreset('high');
+        });
+    </script>
+</body>
+</html>
